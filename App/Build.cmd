@@ -1,6 +1,6 @@
 @echo off
 setlocal
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:"%~dp0ForeverTranslator.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "%~dp0Program.cs" "%~dp0Bridge.cs" "%~dp0Matrix.cs" "%~dp0Toasts.cs" "%~dp0OutgoingBridge.cs" "%~dp0History.cs"
+"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:"%~dp0ForeverTranslator.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "%~dp0Program.cs" "%~dp0Bridge.cs" "%~dp0Matrix.cs" "%~dp0Toasts.cs" "%~dp0OutgoingBridge.cs" "%~dp0History.cs" "%~dp0Preferences.cs" "%~dp0Glossary.cs" "%~dp0ClassColors.cs"
 if errorlevel 1 exit /b 1
 echo Build complete.
 pause

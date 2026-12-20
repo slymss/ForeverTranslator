@@ -99,8 +99,10 @@ for _, ch in ipairs({"SAY","YELL","PARTY","PARTY_LEADER","GUILD","WHISPER"}) do
     frame:RegisterEvent("CHAT_MSG_" .. ch)
 end
 frame:RegisterEvent("PLAYER_LOGIN")
-frame:SetScript("OnEvent", function(_, event, message, sender)
+frame:SetScript("OnEvent", function(_, event, message, sender, ...)
     if event == "PLAYER_LOGIN" then
+        if ChatTranslatorDB then ChatTranslatorDB.inbound = false end
+        if ChatTranslatorDB then ChatTranslatorDB.out = false end
         if not InCombatLockdown() then
             SetOverrideBinding(frame, true, "F8", "FOREVEROVERLAY_TOGGLE")
         else
@@ -138,7 +140,10 @@ frame:SetScript("OnEvent", function(_, event, message, sender)
     if type(message) ~= "string" or type(sender) ~= "string" then return end
     if not message:find("[A-Za-z]") or message:find("[\208\209]") then return end
     if Ambiguate(sender, "none") == UnitName("player") then return end
-    local data = sender .. "\t" .. message
+    local channel = event:sub(10)
+    if channel == "PARTY_LEADER" then channel = "PARTY" end
+    local class = ForeverTranslatorSenderClass(sender, select(10, ...))
+    local data = channel .. "|" .. class .. "|" .. sender .. "\t" .. message
     enqueue(data)
 end)
 function ForeverOverlayToggle()
