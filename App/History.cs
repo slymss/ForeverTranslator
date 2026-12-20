@@ -10,10 +10,9 @@ partial class Translator {
             get { var p=base.CreateParams; p.ExStyle |= 0x08000000; return p; }
         }
     }
-    class HistoryEntry { public string Text, Sender, ClassName; }
-    readonly List<HistoryEntry> historyLines=new List<HistoryEntry>();
+    readonly List<string> historyLines=new List<string>();
     HistoryWindow historyWindow;
-    RichTextBox historyBox;
+    TextBox historyBox;
     bool hadGame, wasAway, unreadAway, historyWasOpen;
     DateTime recoverUntil, awaySince;
     void TrackFocus(IntPtr game) {
@@ -31,8 +30,8 @@ partial class Translator {
             if(historyWindow!=null && historyWindow.Visible) { historyWasOpen=true; historyWindow.Hide(); }
         }
     }
-    void RecordHistory(string text, string sender, string className) {
-        historyLines.Add(new HistoryEntry {Text=DateTime.Now.ToString("HH:mm:ss")+"  "+text,Sender=sender,ClassName=className});
+    void RecordHistory(string text) {
+        historyLines.Add(DateTime.Now.ToString("HH:mm:ss")+"  "+text);
         if(historyLines.Count>100) historyLines.RemoveAt(0);
         if(wasAway) unreadAway=true;
         if(historyWindow!=null && historyWindow.Visible) RefreshHistory();
@@ -41,16 +40,7 @@ partial class Translator {
     bool HistoryVisible() { return historyWindow!=null && historyWindow.Visible; }
     void RefreshHistory() {
         if(historyBox==null) return;
-        historyBox.Clear();
-        foreach(var entry in historyLines) {
-            int start=entry.Text.IndexOf("  ",StringComparison.Ordinal)+2;
-            historyBox.SelectionColor=Color.White;
-            if(start>=2 && !String.IsNullOrEmpty(entry.Sender) && entry.Text.Length>=start+entry.Sender.Length) {
-                historyBox.AppendText(entry.Text.Substring(0,start));
-                historyBox.SelectionColor=ClassColor(entry.ClassName); historyBox.AppendText(entry.Sender);
-                historyBox.SelectionColor=Color.White; historyBox.AppendText(entry.Text.Substring(start+entry.Sender.Length)+"\n");
-            } else historyBox.AppendText(entry.Text+"\n");
-        }
+        historyBox.Lines=historyLines.ToArray();
         historyBox.SelectionStart=historyBox.TextLength; historyBox.ScrollToCaret();
     }
     void OpenHistory() {
@@ -61,7 +51,7 @@ partial class Translator {
                 StartPosition=FormStartPosition.Manual,
                 Bounds=new Rectangle(area.Right-470,area.Top+70,450,300)
             };
-            historyBox=new RichTextBox {ReadOnly=true,BackColor=Color.FromArgb(25,25,30),ForeColor=Color.White,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill};
+            historyBox=new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
             var close=new Button {Text="Прочитано · закрыть",Dock=DockStyle.Bottom,Height=30};
             close.Click+=(s,e)=>{ unreadAway=false; recoverUntil=DateTime.MinValue; historyWindow.Hide(); };
             historyWindow.Controls.Add(historyBox); historyWindow.Controls.Add(close);
