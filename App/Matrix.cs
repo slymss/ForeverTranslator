@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+partial class Translator {
+    [StructLayout(LayoutKind.Sequential)] struct ClientRect { public int Left,Top,Right,Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct ScreenPoint { public int X,Y; }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out ClientRect r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref ScreenPoint p);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    IntPtr gameHandle;
+    DateTime nextLookup;
+    IntPtr FindGameWindow() {
+        if(gameHandle!=IntPtr.Zero && IsWindow(gameHandle)) return IsIconic(gameHandle)?IntPtr.Zero:gameHandle;
+        if(DateTime.UtcNow<nextLookup) return IntPtr.Zero;
+        nextLookup=DateTime.UtcNow.AddSeconds(2);
+        foreach(var process in Process.GetProcessesByName("Wow")) {
+            using(process) {
+                try {
+                    IntPtr window=process.MainWindowHandle;
+                    if(window!=IntPtr.Zero && !IsIconic(window)) {
+                        var title=new StringBuilder(256); GetWindowText(window,title,256);
+                        if(title.ToString().IndexOf("World of Warcraft",StringComparison.OrdinalIgnoreCase)>=0) { gameHandle=window; return window; }
+                    }
+                } catch { }
+            }
+        }
+        return IntPtr.Zero;
+    }
+    class Assembly {
+        public byte[][] Parts;
+        public DateTime Seen;
+    }
+    readonly Dictionary<int,Assembly> fragments=new Dictionary<int,Assembly>();
+    readonly Dictionary<int,DateTime> delivered=new Dictionary<int,DateTime>();
+    readonly Queue<int> deliveredOrder=new Queue<int>();
+    void MatrixTick() {
+        UpdateToasts();
+        if(!sending && outgoing.Count>0) SendToClipboard();
+        if(!reading && lines.Count>0 && !String.IsNullOrEmpty(key)) ReadNext();
+        IntPtr h=FindGameWindow();
+        TrackFocus(h);
+        if(h==IntPtr.Zero) return;
+        ClientRect r; if(!GetClientRect(h,out r)) return;
+        var p=new ScreenPoint {X=r.Right-16,Y=r.Bottom-16};
+        if(!ClientToScreen(h,ref p)) return;
+        try {
+            byte[] data=new byte[85];
+            using(var bmp=new Bitmap(16,16)) {
+                using(var g=Graphics.FromImage(bmp)) g.CopyFromScreen(p.X,p.Y,0,0,bmp.Size);
+                for(int n=0;n<255;n++) {
+                    var c=bmp.GetPixel(n%16,n/16);
+                    int bits=(c.R>=128?1:0)|(c.G>=128?2:0)|(c.B>=128?4:0);
+                    data[n/3] |= (byte)(bits << ((n%3)*3));
+                }
+            }
+            if(data[0]!=70 || data[1]!=84) return;
+            int id=data[2]*256+data[3], index=data[4], total=data[5], length=data[6];
+            if(id==0 || total==0 || total>16 || index>=total || length>77) return;
+            int sum=data[2]+data[3]+index+total+length;
+            for(int i=0;i<length;i++) sum+=data[8+i];
+            if((sum&255)!=data[7]) return;
+            DateTime now=DateTime.UtcNow;
+            if(delivered.ContainsKey(id)) return;
+            if(!fragments.ContainsKey(id) || fragments[id].Parts.Length!=total)
+                fragments[id]=new Assembly {Parts=new byte[total][],Seen=now};
+            var a=fragments[id]; a.Seen=now;
+            a.Parts[index]=new byte[length]; Array.Copy(data,8,a.Parts[index],0,length);
+            foreach(var part in a.Parts) if(part==null) return;
+            var buffer=new List<byte>(); foreach(var part in a.Parts) buffer.AddRange(part);
+            string text=new UTF8Encoding(false,true).GetString(buffer.ToArray());
+            int tab=text.IndexOf('\t'); if(tab<1 || tab==text.Length-1) return;
+            string sender=text.Substring(0,tab), message=text.Substring(tab+1);
+            if(sender=="!OUT") {
+                if(outgoing.Count<30) outgoing.Enqueue(message);
+            } else if(lines.Count<30) lines.Enqueue(sender+"\t"+message);
+            delivered[id]=now; deliveredOrder.Enqueue(id); fragments.Remove(id);
+            while(deliveredOrder.Count>512) delivered.Remove(deliveredOrder.Dequeue());
+            var stale=new List<int>();
+            foreach(var item in fragments) if((now-item.Value.Seen).TotalSeconds>30) stale.Add(item.Key);
+            foreach(int n in stale) fragments.Remove(n);
+        } catch(Exception) { }
+    }
+}

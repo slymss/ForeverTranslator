@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="FOREVEROVERLAY_TOGGLE" header="FOREVEROVERLAY">
+        ForeverOverlayToggle()
+    </Binding>
+</Bindings>
