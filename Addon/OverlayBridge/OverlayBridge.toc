@@ -1,5 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Overlay Bridge
 ## Notes: Передача сообщений переводчику через матрицу 16x16
+## OptionalDeps: ChatTranslator, ChatTranslator_ruRU
+ClassLookup.lua
 Bridge.lua
 Bindings.xml
