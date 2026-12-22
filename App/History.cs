@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -14,29 +14,29 @@ partial class Translator {
     readonly List<HistoryEntry> historyLines=new List<HistoryEntry>();
     HistoryWindow historyWindow;
     RichTextBox historyBox;
-    bool hadGame, wasAway, unreadAway, historyWasOpen;
-    DateTime recoverUntil, awaySince;
+    bool hadGame, wasAway, unreadAway;
+    DateTime recoverUntil;
     void TrackFocus(IntPtr game) {
         if(historyWindow!=null && historyWindow.Visible && GetForegroundWindow()==historyWindow.Handle) return;
         bool focused=game!=IntPtr.Zero && GetForegroundWindow()==game;
         if(focused) {
-            if(hadGame && wasAway) {
-                recoverUntil=DateTime.UtcNow.AddSeconds(90);
-                if(unreadAway || historyWasOpen || (DateTime.UtcNow-awaySince).TotalSeconds>=3) OpenHistory();
-                historyWasOpen=false;
-            }
+            bool returned=hadGame && wasAway;
             hadGame=true; wasAway=false;
+            if(returned) {
+                recoverUntil=DateTime.UtcNow.AddSeconds(90);
+                if(unreadAway && !HistoryVisible()) OpenHistory();
+            }
         } else if(hadGame && !wasAway) {
-            wasAway=true; awaySince=DateTime.UtcNow;
-            if(historyWindow!=null && historyWindow.Visible) { historyWasOpen=true; historyWindow.Hide(); }
+            wasAway=true; recoverUntil=DateTime.MinValue;
+            if(HistoryVisible()) historyWindow.Hide();
         }
     }
-    void RecordHistory(string text, string sender, string className) {
+    void RecordHistory(string text, string sender, string className, bool replayed) {
         historyLines.Add(new HistoryEntry {Text=DateTime.Now.ToString("HH:mm:ss")+"  "+text,Sender=sender,ClassName=className});
         if(historyLines.Count>100) historyLines.RemoveAt(0);
-        if(wasAway) unreadAway=true;
-        if(historyWindow!=null && historyWindow.Visible) RefreshHistory();
-        else if(!wasAway && DateTime.UtcNow<recoverUntil) OpenHistory();
+        if(wasAway || (replayed && DateTime.UtcNow<recoverUntil)) unreadAway=true;
+        if(HistoryVisible()) RefreshHistory();
+        else if(unreadAway && !wasAway && hadGame) OpenHistory();
     }
     bool HistoryVisible() { return historyWindow!=null && historyWindow.Visible; }
     void RefreshHistory() {
@@ -53,6 +53,10 @@ partial class Translator {
         }
         historyBox.SelectionStart=historyBox.TextLength; historyBox.ScrollToCaret();
     }
+    void MarkHistoryRead() {
+        unreadAway=false; recoverUntil=DateTime.MinValue;
+        if(historyWindow!=null) historyWindow.Hide();
+    }
     void OpenHistory() {
         if(historyWindow==null || historyWindow.IsDisposed) {
             var area=Screen.PrimaryScreen.WorkingArea;
@@ -63,10 +67,10 @@ partial class Translator {
             };
             historyBox=new RichTextBox {ReadOnly=true,BackColor=Color.FromArgb(25,25,30),ForeColor=Color.White,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill};
             var close=new Button {Text="Прочитано · закрыть",Dock=DockStyle.Bottom,Height=30};
-            close.Click+=(s,e)=>{ unreadAway=false; recoverUntil=DateTime.MinValue; historyWindow.Hide(); };
+            close.Click+=(s,e)=>MarkHistoryRead();
             historyWindow.Controls.Add(historyBox); historyWindow.Controls.Add(close);
             historyWindow.FormClosing+=(s,e)=>{ if(e.CloseReason==CloseReason.UserClosing) {
-                e.Cancel=true; unreadAway=false; recoverUntil=DateTime.MinValue; historyWindow.Hide();
+                e.Cancel=true; MarkHistoryRead();
             }};
         }
         RefreshHistory();

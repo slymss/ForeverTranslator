@@ -1,10 +1,13 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 partial class Translator {
     // Local equivalents for complete short messages only.
     static readonly string[][] shortForms={
+        new[]{"omw","уже в пути"}, new[]{"brt","скоро буду"},
+        new[]{"gtg|g2g","мне пора"}, new[]{"lf tank","ищу танка"},
+        new[]{"lf healer","ищу лекаря"}, new[]{"lf","ищу"},
         new[]{"kk|ok|okay","окей"}, new[]{"brb","скоро вернусь"},
         new[]{"afk","отошёл"}, new[]{"back|re","я вернулся"},
         new[]{"ty|thx|thanks|tyvm","спасибо"}, new[]{"yw","пожалуйста"},
@@ -67,6 +70,12 @@ partial class Translator {
     }
     static bool TryShortTranslation(string text,string target,out string translated) {
         translated=null;
+        if(SlangActions.Translate(text,target,out translated)) return true;
+        if(SlangNouns.Translate(text,target,out translated)) return true;
+        if(ClassTargets.Translate(text,target,out translated)) return true;
+        if(ActionLanguage.Translate(text,target,out translated)) return true;
+        if(PhraseData.Translate(text,target,out translated)) return true;
+        if(TryLocationTranslation(text,target,out translated)) return true;
         var match=Regex.Match(text.Trim(),@"^([\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+)*)([.!?,…]*)$");
         if(!match.Success) return false;
         string key=Regex.Replace(match.Groups[1].Value,@"\s+"," ");
@@ -135,7 +144,10 @@ partial class Translator {
     static readonly List<KeyValuePair<Regex,string>> termPatterns=BuildPatterns();
     static List<KeyValuePair<Regex,string>> BuildPatterns() {
         var list=new List<KeyValuePair<Regex,string>>();
-        foreach(var term in wowTerms) {
+        AddLocationPatterns(list);
+        var terms=new List<string[]>(wowTerms);
+        terms.AddRange(ExtraTerms());
+        foreach(var term in terms) {
             string[] aliases=term[0].Split('|');
             for(int i=0;i<aliases.Length;i++) aliases[i]=Regex.Escape(aliases[i]);
             var re=new Regex(@"(?<![\p{L}\p{N}_])(?:"+String.Join("|",aliases)+@")(?![\p{L}\p{N}_])",
@@ -147,6 +159,9 @@ partial class Translator {
     string GlossaryContext(string text) {
         if(!(preferences.Glossary ?? true)) return "";
         var hints=new List<string>();
+        SlangActions.AddHints(text,hints);
+        ActionLanguage.AddHints(text,hints);
+        foreach(string hint in PhraseData.Context(text)) if(hints.Count<6) hints.Add(hint);
         foreach(var term in termPatterns) {
             if(term.Key.IsMatch(text)) hints.Add(term.Value);
             if(hints.Count>=8) break;

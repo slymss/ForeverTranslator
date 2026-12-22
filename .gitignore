@@ -7,7 +7,6 @@ obj/
 .env
 .env.*
 settings.json
-preferences.json
 *.key
 *.secret
 *.log

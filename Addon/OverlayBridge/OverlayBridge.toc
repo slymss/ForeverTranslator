@@ -1,5 +1,6 @@
 ## Interface: 16001
 ## Title: Forever Overlay Bridge
+## IconTexture: Interface\AddOns\OverlayBridge\Icon
 ## Notes: Передача сообщений переводчику через матрицу 16x16
 ## OptionalDeps: ChatTranslator, ChatTranslator_ruRU
 ClassLookup.lua

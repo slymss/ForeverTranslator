@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -8,6 +8,7 @@ partial class Translator {
     class PreferencesData {
         public Dictionary<string,bool> Channels { get; set; }
         public bool? Glossary { get; set; }
+        public bool? FreeMove { get; set; }
         public int? ToastX { get; set; }
         public int? ToastY { get; set; }
     }
@@ -28,6 +29,18 @@ partial class Translator {
         try { File.WriteAllText(PreferencesFile,json.Serialize(preferences)); }
         catch { ShowToast("Не удалось сохранить настройки."); }
     }
+    bool FreeMove { get { return preferences.FreeMove ?? false; } }
+    void UpdateToastInteraction() {
+        if(!FreeMove) { draggingToast=false; }
+        foreach(var toast in toasts) {
+            toast.Window.SetInteractive(FreeMove);
+            SetDragCursor(toast.Window);
+        }
+    }
+    void SetDragCursor(Control control) {
+        control.Cursor=FreeMove?Cursors.SizeAll:Cursors.Default;
+        foreach(Control child in control.Controls) SetDragCursor(child);
+    }
     bool ChannelEnabled(string channel) {
         bool value;
         return preferences.Channels!=null && preferences.Channels.TryGetValue(channel,out value) && value;
@@ -44,7 +57,10 @@ partial class Translator {
         var glossary=new ToolStripMenuItem("Подсказки WoW для DeepL") {CheckOnClick=true,Checked=preferences.Glossary ?? true};
         glossary.CheckedChanged+=(s,e)=>{ preferences.Glossary=glossary.Checked; SavePreferences(); };
         menu.Items.Add(glossary);
-        menu.Items.Add("Показать и переместить уведомление",null,(s,e)=>ShowToastPreview());
+        var move=new ToolStripMenuItem("Свободное перемещение уведомлений") {CheckOnClick=true,Checked=FreeMove};
+        move.CheckedChanged+=(s,e)=>{ preferences.FreeMove=move.Checked; SavePreferences(); UpdateToastInteraction(); };
+        menu.Items.Add(move);
+        menu.Items.Add("Показать пример уведомления",null,(s,e)=>ShowToastPreview());
         menu.Items.Add("Сбросить положение уведомлений",null,(s,e)=>{
             preferences.ToastX=null; preferences.ToastY=null; SavePreferences(); UpdateToasts(); ShowToastPreview();
         });
@@ -62,9 +78,9 @@ partial class Translator {
     bool draggingToast;
     Point dragMouse, dragAnchor;
     void EnableToastDrag(Form window, params Control[] labels) {
-        window.Cursor=Cursors.SizeAll;
+        SetDragCursor(window);
         MouseEventHandler down=(s,e)=>{
-            if(e.Button!=MouseButtons.Left) return;
+            if(!FreeMove || e.Button!=MouseButtons.Left) return;
             draggingToast=true; dragMouse=Control.MousePosition;
             dragAnchor=ToastAnchor(ToastArea());
             ((Control)s).Capture=true;
@@ -82,7 +98,7 @@ partial class Translator {
         };
         var controls=new List<Control>(labels); controls.Add(window);
         foreach(Control c in controls) {
-            c.Cursor=Cursors.SizeAll;
+            c.Cursor=FreeMove?Cursors.SizeAll:Cursors.Default;
             c.MouseDown+=down; c.MouseMove+=move; c.MouseUp+=up;
         }
     }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -21,6 +21,7 @@ partial class Translator {
             StartPosition=FormStartPosition.Manual, BackColor=Color.FromArgb(25,25,30), Opacity=.90,
             Size=new Size(width,height)
         };
+        win.SetInteractive(FreeMove);
         var label=new Label {Text=text,Font=toastFont,ForeColor=Color.White,Dock=DockStyle.Fill,Padding=new Padding(10)};
         win.Controls.Add(label);
         if(!String.IsNullOrEmpty(sender)) {
@@ -33,7 +34,7 @@ partial class Translator {
         win.Show();
     }
     void ShowToastPreview() {
-        ShowToast("Перетащите меня мышью — положение сохранится.");
+        ShowToast(FreeMove?"Перетащите меня мышью — положение сохранится.":"Для перемещения включите свободное перемещение в трее.");
         if(toasts.Count>0) toasts[toasts.Count-1].Expires=DateTime.UtcNow.AddMinutes(2);
     }
     void UpdateToasts() {

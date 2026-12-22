@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Diagnostics;
@@ -34,6 +34,7 @@ partial class Translator {
     class Assembly {
         public byte[][] Parts;
         public DateTime Seen;
+        public bool Replayed;
     }
     readonly Dictionary<int,Assembly> fragments=new Dictionary<int,Assembly>();
     readonly Dictionary<int,DateTime> delivered=new Dictionary<int,DateTime>();
@@ -59,25 +60,31 @@ partial class Translator {
                 }
             }
             if(data[0]!=70 || data[1]!=84) return;
-            int id=data[2]*256+data[3], index=data[4], total=data[5], length=data[6];
+            int id=data[2]*256+data[3], index=data[4], wireTotal=data[5], total=wireTotal&127, length=data[6];
+            bool replayed=(wireTotal&128)!=0;
             if(id==0 || total==0 || total>16 || index>=total || length>77) return;
-            int sum=data[2]+data[3]+index+total+length;
+            int sum=data[2]+data[3]+index+wireTotal+length;
             for(int i=0;i<length;i++) sum+=data[8+i];
             if((sum&255)!=data[7]) return;
             DateTime now=DateTime.UtcNow;
             if(delivered.ContainsKey(id)) return;
             if(!fragments.ContainsKey(id) || fragments[id].Parts.Length!=total)
                 fragments[id]=new Assembly {Parts=new byte[total][],Seen=now};
-            var a=fragments[id]; a.Seen=now;
+            var a=fragments[id]; a.Seen=now; a.Replayed |= replayed;
             a.Parts[index]=new byte[length]; Array.Copy(data,8,a.Parts[index],0,length);
             foreach(var part in a.Parts) if(part==null) return;
             var buffer=new List<byte>(); foreach(var part in a.Parts) buffer.AddRange(part);
             string text=new UTF8Encoding(false,true).GetString(buffer.ToArray());
             int tab=text.IndexOf('\t'); if(tab<1 || tab==text.Length-1) return;
             string sender=text.Substring(0,tab), message=text.Substring(tab+1);
-            if(sender=="!OUT") {
+            if(sender=="!STATUS") {
+                chatStatus=message=="locked"?"Клиент ограничивает отправку":message=="open"?"Общего ограничения нет":"Проверка недоступна";
+                chatStatusTime=now;
+            } else if(sender=="!TEST") {
+                RunBridgeTest(message);
+            } else if(sender=="!OUT") {
                 if(outgoing.Count<30) outgoing.Enqueue(message);
-            } else if(lines.Count<30) lines.Enqueue(sender+"\t"+message);
+            } else if(lines.Count<30) lines.Enqueue((a.Replayed?"!REPLAY|":"")+sender+"\t"+message);
             delivered[id]=now; deliveredOrder.Enqueue(id); fragments.Remove(id);
             while(deliveredOrder.Count>512) delivered.Remove(deliveredOrder.Dequeue());
             var stale=new List<int>();

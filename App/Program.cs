@@ -14,11 +14,27 @@ using System.Runtime.InteropServices;
 
 partial class Translator : ApplicationContext {
     class PassiveOverlay : Form {
+        bool interactive;
+        public void SetInteractive(bool value) {
+            if(interactive==value) return; interactive=value;
+            if(IsHandleCreated) RecreateHandle();
+        }
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams {
-            get { var p=base.CreateParams; p.ExStyle |= 0x08000000; return p; }
+            get { var p=base.CreateParams; p.ExStyle |= 0x08000000; if(!interactive) p.ExStyle |= 0x20; return p; }
         }
     }
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    class HotWindow : NativeWindow, IDisposable {
+        public event Action Pressed;
+        public bool Ready;
+        public HotWindow() { CreateHandle(new CreateParams()); Ready = RegisterHotKey(Handle, 1, 0x4000, 0x77); }
+        protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && Pressed != null) Pressed(); base.WndProc(ref m); }
+        public void Dispose() { UnregisterHotKey(Handle, 1); DestroyHandle(); }
+    }
+    string chatStatus="Нет данных от аддона";
+    DateTime chatStatusTime;
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Form panel = new Form(), overlay = new PassiveOverlay();
     readonly TextBox input = new TextBox(), result = new TextBox();
@@ -26,14 +42,22 @@ partial class Translator : ApplicationContext {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly Queue<string> lines = new Queue<string>();
-    string key;
+    readonly SynchronizationContext ui;
+    string key, logPath;
+    long position;
     bool busy, reading;
+    DateTime shown;
     readonly string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ForeverTranslator");
+    string Preferences { get { return Path.Combine(folder, "overlay.txt"); } }
     public Translator() {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         Directory.CreateDirectory(folder);
         LoadKey();
         LoadPreferences();
+        if (File.Exists(Preferences)) logPath = File.ReadAllText(Preferences).Trim();
+        if (String.IsNullOrEmpty(logPath)) logPath = @"E:\World of Warcraft\_forever_\Logs\WoWChatLog.txt";
+        ResetLog();
         panel.Text = "Переводчик"; panel.Size = new Size(490,320);
         panel.StartPosition = FormStartPosition.CenterScreen; panel.TopMost = true;
         input.Multiline = true; input.SetBounds(12,12,450,85);
@@ -56,10 +80,11 @@ partial class Translator : ApplicationContext {
         var area=Screen.PrimaryScreen.WorkingArea; overlay.Bounds=new Rectangle(area.Left+20,area.Bottom-150,Math.Min(620,area.Width-40),120);
         incoming.Dock=DockStyle.Fill; incoming.ForeColor=Color.White; incoming.Padding=new Padding(10); incoming.Font=new Font("Segoe UI",12);
         overlay.Controls.Add(incoming);
-        tray.Icon=SystemIcons.Application; tray.Text="Forever Translator"; tray.Visible=true;
+        tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application; panel.Icon=tray.Icon; tray.Text="Forever Translator"; tray.Visible=true;
         var menu=new ContextMenuStrip();
         menu.Items.Add("Открыть переводчик",null,(s,e)=>Open());
         menu.Items.Add("История переводов",null,(s,e)=>OpenHistory());
+        menu.Items.Add("Состояние отправки WoW",null,(s,e)=>MessageBox.Show(chatStatus+(chatStatusTime==DateTime.MinValue?"":"\nПолучено: "+chatStatusTime.ToLocalTime().ToString("HH:mm:ss")),"Состояние чата"));
         AddChannelMenu(menu);
         menu.Items.Add("Ввести ключ DeepL",null,(s,e)=>SetKey());
         menu.Items.Add("Выход",null,(s,e)=>ExitThread());
@@ -101,6 +126,11 @@ partial class Translator : ApplicationContext {
             f.Controls.Add(box); f.Controls.Add(save); f.ShowDialog();
         }
     }
+    void ChooseLog() {
+        using(var d=new OpenFileDialog {Filter="Журнал WoW|*.txt|Все файлы|*.*",CheckFileExists=true})
+            if(d.ShowDialog()==DialogResult.OK) { logPath=d.FileName; File.WriteAllText(Preferences,logPath); ResetLog(); }
+    }
+    void ResetLog() { position=File.Exists(logPath)?new FileInfo(logPath).Length:0; }
     void Open() { panel.Show(); panel.Activate(); input.Focus(); }
     string Translate(string text,string target) {
         string local;
@@ -130,11 +160,38 @@ partial class Translator : ApplicationContext {
         finally { busy=false; }
     }
     void Tick() { MatrixTick(); }
+    void OldTick() {
+        if(overlay.Visible && (DateTime.UtcNow-shown).TotalSeconds>15) overlay.Hide();
+        try {
+            if(File.Exists(logPath)) {
+                using(var fs=new FileStream(logPath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {
+                    if(fs.Length<position) position=0;
+                    fs.Position=position;
+                    // Read complete UTF-8 lines only, so a partially written line is retried.
+                    using(var mem=new MemoryStream()) {
+                        int b;
+                        while((b=fs.ReadByte())!=-1) {
+                            if(b==10) {
+                                string line=Encoding.UTF8.GetString(mem.ToArray()).TrimEnd('\r'); mem.SetLength(0);
+                                position=fs.Position;
+                                string clean=Regex.Replace(line,@"\|c[0-9a-fA-F]{8}|\|r","");
+                                clean=Regex.Replace(clean,@"\|H.*?\|h(.*?)\|h","$1");
+                                if(IsAllowedChatLine(clean) && Regex.IsMatch(clean,"[A-Za-z]{3}") && !Regex.IsMatch(clean,"[А-Яа-яЁё]") && clean.Length<1500 && lines.Count<30) lines.Enqueue(clean);
+                            } else mem.WriteByte((byte)b);
+                        }
+                    }
+                }
+            }
+        } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        if(!reading && lines.Count>0 && !String.IsNullOrEmpty(key)) ReadNext();
+    }
     async void ReadNext() {
         reading=true; string line=lines.Dequeue();
         int tab=line.IndexOf('\t');
         string sender=tab>0?line.Substring(0,tab):"";
         string body=tab>0?line.Substring(tab+1):line;
+        bool replayed=sender.StartsWith("!REPLAY|",StringComparison.Ordinal);
+        if(replayed) sender=sender.Substring(8);
         int separator=sender.IndexOf('|');
         if(separator<1) { reading=false; return; }
         string channel=sender.Substring(0,separator);
@@ -147,10 +204,16 @@ partial class Translator : ApplicationContext {
             string translated=await Task.Run(()=>Translate(body,"RU"));
             if(!ChannelEnabled(channel)) return;
             string display=String.IsNullOrEmpty(sender)?translated:sender+": "+translated;
-            RecordHistory(display,sender,className);
-            if(!wasAway && !HistoryVisible()) ShowToast(translated,sender,className);
+            RecordHistory(display,sender,className,replayed);
+            if(!wasAway && !HistoryVisible() && !replayed) ShowToast(translated,sender,className);
         } catch(Exception) { tray.Text="DeepL: ошибка сети или ключа"; }
         finally { reading=false; }
+    }
+    static bool IsAllowedChatLine(string line) {
+        // Match channel markers only in the chat prefix, before the message body.
+        string prefix=Regex.Replace(line,@"^\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?\s+\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\s*","");
+        if(Regex.IsMatch(prefix,@"^\[(?:S|Y|P|G|W|Say|Yell|Party|Guild|Whisper|С|К|Г|П|Группа|Гильдия|Шепот|Шёпот|Крик|Сказать)\]\s",RegexOptions.IgnoreCase)) return true;
+        return Regex.IsMatch(prefix,@"^\[[^\]]+\]\s+(?:says|yells|whispers|шепчет|кричит|говорит)\s*:",RegexOptions.IgnoreCase);
     }
     protected override void ExitThreadCore() {
         timer.Stop(); ClearToasts(); CloseHistory(); tray.Visible=false; tray.Dispose(); panel.Dispose(); overlay.Dispose(); base.ExitThreadCore();
