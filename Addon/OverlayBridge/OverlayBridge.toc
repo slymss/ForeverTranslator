@@ -5,4 +5,3 @@
 ## OptionalDeps: ChatTranslator, ChatTranslator_ruRU
 ClassLookup.lua
 Bridge.lua
-Bindings.xml
