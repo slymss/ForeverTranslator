@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -39,6 +40,7 @@ partial class Translator {
     readonly Dictionary<int,Assembly> fragments=new Dictionary<int,Assembly>();
     readonly Dictionary<int,DateTime> delivered=new Dictionary<int,DateTime>();
     readonly Queue<int> deliveredOrder=new Queue<int>();
+    int matrixX=-1, matrixY=-1;
     void MatrixTick() {
         UpdateToasts();
         if(!sending && outgoing.Count>0) SendToClipboard();
@@ -47,17 +49,21 @@ partial class Translator {
         TrackFocus(h);
         if(h==IntPtr.Zero) return;
         ClientRect r; if(!GetClientRect(h,out r)) return;
-        var p=new ScreenPoint {X=r.Right-16,Y=r.Bottom-16};
+        const int captureSize=64;
+        if(r.Right-r.Left<captureSize || r.Bottom-r.Top<captureSize) return;
+        var p=new ScreenPoint {X=r.Right-captureSize,Y=r.Bottom-captureSize};
         if(!ClientToScreen(h,ref p)) return;
         try {
-            byte[] data=new byte[85];
-            using(var bmp=new Bitmap(16,16)) {
+            byte[] data;
+            using(var bmp=new Bitmap(captureSize,captureSize,PixelFormat.Format32bppArgb)) {
                 using(var g=Graphics.FromImage(bmp)) g.CopyFromScreen(p.X,p.Y,0,0,bmp.Size);
-                for(int n=0;n<255;n++) {
-                    var c=bmp.GetPixel(n%16,n/16);
-                    int bits=(c.R>=128?1:0)|(c.G>=128?2:0)|(c.B>=128?4:0);
-                    data[n/3] |= (byte)(bits << ((n%3)*3));
-                }
+                var locked=bmp.LockBits(new Rectangle(0,0,captureSize,captureSize),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+                try {
+                    if(locked.Stride<0) return;
+                    var pixels=new byte[locked.Stride*captureSize];
+                    Marshal.Copy(locked.Scan0,pixels,0,pixels.Length);
+                    if(!MatrixDecoder.Find(pixels,captureSize,captureSize,locked.Stride,ref matrixX,ref matrixY,out data)) return;
+                } finally { bmp.UnlockBits(locked); }
             }
             if(data[0]!=70 || data[1]!=84) return;
             int id=data[2]*256+data[3], index=data[4], wireTotal=data[5], total=wireTotal&127, length=data[6];

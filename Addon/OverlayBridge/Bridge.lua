@@ -1,8 +1,16 @@
 local frame = CreateFrame("Frame", nil, UIParent)
 frame:SetFrameStrata("TOOLTIP")
 frame:SetFrameLevel(1000)
-frame:SetScale(1 / UIParent:GetEffectiveScale())
-frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", 0, 0)
+local function updatePixelScale()
+    local parentScale = UIParent:GetEffectiveScale()
+    local _, physicalHeight = GetPhysicalScreenSize()
+    if not parentScale or parentScale <= 0 or not physicalHeight or physicalHeight <= 0 then return end
+    -- WoW UI coordinates are based on a 768-unit screen height, not pixels.
+    frame:SetScale((768 / physicalHeight) / parentScale)
+end
+updatePixelScale()
+-- Leave room for window borders, which can cover the outermost screen pixels.
+frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -4, 4)
 frame:SetSize(16, 16)
 local pixels, pixelValues = {}, {}
 for i = 0, 254 do
@@ -148,8 +156,7 @@ frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_LEAVING_WORLD")
 frame:SetScript("OnEvent", function(_, event, message, sender, ...)
     if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
-        local scale = UIParent:GetEffectiveScale()
-        if scale and scale > 0 then frame:SetScale(1 / scale) end
+        updatePixelScale()
         return
     end
     if event == "PLAYER_LOGIN" then
