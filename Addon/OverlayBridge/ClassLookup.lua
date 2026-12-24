@@ -43,13 +43,21 @@ function ForeverTranslatorSenderClass(sender, guid)
         local class = unitClass(unit, sender)
         if class then return class end
     end
-    for i = 1, 40 do
-        local class = unitClass("raid" .. i, sender)
-        if class then return class end
-    end
-    for i = 1, 4 do
-        local class = unitClass("party" .. i, sender)
-        if class then return class end
+    -- Limit unit lookups to the players actually in the current group.
+    local count = GetNumGroupMembers and GetNumGroupMembers() or 0
+    if secret(count) or type(count) ~= "number" then count = 0 end
+    local raid = IsInRaid and IsInRaid()
+    if secret(raid) then raid = false end
+    if raid then
+        for i = 1, math.min(count, 40) do
+            local class = unitClass("raid" .. i, sender)
+            if class then return class end
+        end
+    else
+        for i = 1, math.min(math.max(count - 1, 0), 4) do
+            local class = unitClass("party" .. i, sender)
+            if class then return class end
+        end
     end
     return "UNKNOWN"
 end
